@@ -1,5 +1,19 @@
 # Change log
 
+## What's new in 0.21.25 (since public 0.21.22)
+
+- Refine PCB save/reopen receipts for evidenced host display/default-field changes on EDA 4.1.105. Keep every before/after difference visible; actual design differences remain failures.
+- Include intervening local via-endpoint repair, DFM-coordinate candidate lookup, and manufacturing-file guidance. Actual help, readback and report coverage determine what is supported.
+- Update the matching standalone skill to 2026.11.30.2 or portable AI companion to 0.1.2. Choose one AI package; both embed the complete bilingual skill 2026.11.30.2.
+
+## Verified scope and limits
+
+The installed 0.21.25 package passed first save, close and reopen on an independent EDA 4.1.105 test board. Its receipt listed all 18 known host changes: two inactive layer colors, four editor display-default records, and specified null-to-zero fields on six unfilled material layers. All 150 source records were compared field by field; tracks, vias, pads, outline, nets and rule bindings were preserved.
+
+A real FR4 permittivity change from 4.2 to 4.7 remained detectable, and a stale revision was rejected before writing. Other hosts and unknown changes retain strict comparison; null and zero are not universally equivalent. A passing persistence receipt does not establish manufacturing, physical performance, or all-command acceptance.
+
+Portable-package contents were checked offline; installation in Codex, Claude, Kimi and OpenCode is untested. Automated single-pad and instance-silkscreen writes retain the limits documented by the skill.
+
 ## 0.21.22
 
 - Read-only routing/manufacturing inspection and staged checks; independent standalone skill and portable AI companion downloads.

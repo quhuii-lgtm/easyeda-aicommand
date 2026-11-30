@@ -38,7 +38,9 @@ function intersect(first: MultiPolygon, second: MultiPolygon): MultiPolygon {
 	return withoutSecond.length ? clipping.difference(first, withoutSecond) as MultiPolygon : first;
 }
 
-function paint(layer: GerberLayerGeometry<'GTP' | 'GBP' | CopperGerberLayerName>): { lower: MultiPolygon; upper: MultiPolygon } {
+type HoleOpeningLayer = 'GTS' | 'GBS' | 'GTP' | 'GBP';
+
+function paint(layer: GerberLayerGeometry<HoleOpeningLayer | CopperGerberLayerName | 'GTO' | 'GBO'>): { lower: MultiPolygon; upper: MultiPolygon } {
 	let lower: MultiPolygon = [];
 	let upper: MultiPolygon = [];
 	for (let index = 0; index < layer.shapes.length;) {
@@ -110,13 +112,45 @@ function piecesOverlappingCircle(pieces: readonly GeometryPiece[], center: Point
 		&& piece.bounds.maxY >= minY && piece.bounds.minY <= maxY).map(piece => piece.polygon);
 }
 
-function checkedLayer(layer: GerberLayerGeometry<'GTP' | 'GBP'>, expected: 'GTP' | 'GBP') {
+function checkedLayer(layer: GerberLayerGeometry<HoleOpeningLayer>, expected: HoleOpeningLayer) {
 	if (layer.layer !== expected || layer.format.sourceUnits !== 'mm' || !layer.complete
 		|| layer.unknowns.length || layer.unsupported.length || layer.arcApproximationLimited) {
 		return { ok: false as const, reason: `需要唯一完整的${expected}层和支持的毫米 Gerber 几何` };
 	}
 	const geometry = paint(layer);
 	return { ok: true as const, geometry, lowerIndex: indexGeometry(geometry.lower), upperIndex: indexGeometry(geometry.upper) };
+}
+
+export function inspectSelectedDrillOpenings(
+	hits: readonly PanelDrillHit[],
+	layers: ReadonlyArray<{ name: HoleOpeningLayer; basis: 'solder-mask' | 'artwork' | 'stencil-file'; layer?: GerberLayerGeometry<HoleOpeningLayer> }>,
+	check: () => void,
+) {
+	const total = MM_TO_MIL * MM_TO_MIL;
+	return layers.map(({ name, basis, layer }) => {
+		check();
+		if (!layer)
+			return { name, basis, status: 'missing-layer' as const, holes: [] };
+		const state = checkedLayer(layer, name);
+		if (!state.ok)
+			return { name, basis, status: 'unsupported-layer' as const, holes: [], reason: state.reason };
+		return { name, basis, status: 'measured' as const, holes: hits.map((hit) => {
+			check();
+			const center: Point = [hit.xMm * MM_TO_MIL, hit.yMm * MM_TO_MIL];
+			const radius = hit.diameterMm * MM_TO_MIL / 2;
+			const circleLower = circle(center, radius, true);
+			const circleUpper = circle(center, radius, false);
+			const lower = area(piecesOverlappingCircle(state.lowerIndex, center, radius)
+				.flatMap(piece => intersect(circleLower, [piece])));
+			const upper = area(piecesOverlappingCircle(state.upperIndex, center, radius)
+				.flatMap(piece => intersect(circleUpper, [piece])));
+			return {
+				drillId: hit.id,
+				intersection: lower > EPSILON ? 'confirmed' : upper > EPSILON ? 'possible' : 'none-measured',
+				overlapAreaMm2: [lower / total, upper / total],
+			};
+		}) };
+	});
 }
 
 export function inspectDrillPasteOverlaps(args: {
@@ -199,6 +233,66 @@ function segmentDistance(pointValue: Point, a: Point, b: Point) {
 	const lengthSquared = dx * dx + dy * dy;
 	const t = lengthSquared ? Math.max(0, Math.min(1, ((pointValue[0] - a[0]) * dx + (pointValue[1] - a[1]) * dy) / lengthSquared)) : 0;
 	return Math.hypot(pointValue[0] - (a[0] + t * dx), pointValue[1] - (a[1] + t * dy));
+}
+
+function pointToInk(center: Point, polygons: MultiPolygon): number {
+	let distance = Infinity;
+	for (const polygon of polygons) {
+		let inside = false;
+		for (const ring of polygon) {
+			for (let index = 1; index < ring.length; index++) {
+				const [ax, ay] = ring[index - 1];
+				const [bx, by] = ring[index];
+				if ((ay > center[1]) !== (by > center[1]) && center[0] < ax + (bx - ax) * (center[1] - ay) / (by - ay))
+					inside = !inside;
+				distance = Math.min(distance, segmentDistance(center, ring[index - 1], ring[index]));
+			}
+		}
+		if (inside)
+			return 0;
+	}
+	return distance;
+}
+
+export function inspectSilkscreenDrillClearance(args: {
+	layers: ReadonlyArray<GerberLayerGeometry<'GTO' | 'GBO'>>;
+	drillHits: readonly PanelDrillHit[];
+	drillFilesComplete: boolean;
+	minimumGapMm: number;
+	check: () => void;
+}) {
+	const layers = (['GTO', 'GBO'] as const).map((name) => {
+		const matching = args.layers.filter(item => item.layer === name);
+		const side = name === 'GTO' ? 'top' : 'bottom';
+		const layer = matching.length === 1 ? matching[0] : undefined;
+		const findings: Array<{ drill: PanelDrillHit; lowerMm: number; upperMm: number | null; status: 'confirmed' | 'potential' }> = [];
+		if (!layer?.complete || layer.unknowns.length || layer.unsupported.length || layer.arcApproximationLimited)
+			return { name, side, complete: false, findings, reason: '该面丝印文件缺失或含未支持几何' };
+		args.check();
+		const ink = paint(layer);
+		const lowerIndex = indexGeometry(ink.lower);
+		const upperIndex = indexGeometry(ink.upper);
+		let skipped = 0;
+		for (const drill of args.drillHits) {
+			args.check();
+			if (![drill.xMm, drill.yMm, drill.diameterMm].every(Number.isFinite) || drill.diameterMm <= 0) {
+				skipped++;
+				continue;
+			}
+			const center: Point = [drill.xMm * MM_TO_MIL, drill.yMm * MM_TO_MIL];
+			const radius = drill.diameterMm * MM_TO_MIL / 2;
+			const searchRadius = radius + args.minimumGapMm * MM_TO_MIL + EPSILON;
+			const gap = (index: GeometryPiece[]) => Math.max(0, pointToInk(center, piecesOverlappingCircle(index, center, searchRadius)) - radius) / MM_TO_MIL;
+			const lowerMm = gap(upperIndex);
+			if (lowerMm + EPSILON >= args.minimumGapMm)
+				continue;
+			const upperMm = gap(lowerIndex);
+			const confirmed = upperMm + EPSILON < args.minimumGapMm;
+			findings.push({ drill, lowerMm, upperMm: Number.isFinite(upperMm) ? upperMm : null, status: confirmed ? 'confirmed' : 'potential' });
+		}
+		return { name, side, complete: args.drillFilesComplete && skipped === 0, checkedDrills: args.drillHits.length - skipped, findings };
+	});
+	return { minimumGapMm: args.minimumGapMm, complete: layers.every(layer => layer.complete), layers, coverage: '圆钻孔到该面实际丝印墨迹；判定保留几何上下界，不推断丝印源对象或位号' };
 }
 
 function boardEdgeDistance(hit: PanelDrillHit, outline: readonly PanelOutlinePath[]) {

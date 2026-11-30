@@ -249,6 +249,27 @@ export function auditPanelAssembly(input: {
 	for (const ref of unexpectedBom) issues.push(`BOM 含非机贴位号：${ref}`);
 	for (const ref of missingPlacement) issues.push(`机贴位号缺少贴片坐标：${ref}`);
 	for (const ref of unexpectedPlacement) issues.push(`贴片坐标含非机贴位号：${ref}`);
+	const mismatches: Array<{ designator: string; bom: string; placement: string }> = [];
+	const unverified: Array<{ designator: string; bom: string | null; placement: string | null }> = [];
+	let matchedCount = 0;
+	for (const ref of expectedSmtRefs) {
+		const bomItem = bom.get(ref);
+		const placementItem = placementsById.get(ref);
+		if (!bomItem || !placementItem)
+			continue;
+		const bomFootprint = bomItem.footprint || null;
+		const placementFootprint = placementItem.footprint || null;
+		if (!bomFootprint || !placementFootprint) {
+			unverified.push({ designator: ref, bom: bomFootprint, placement: placementFootprint });
+		}
+		else if (bomFootprint !== placementFootprint) {
+			mismatches.push({ designator: ref, bom: bomFootprint, placement: placementFootprint });
+			issues.push(`位号 ${ref} 的封装不一致：BOM ${bomFootprint}，贴片坐标 ${placementFootprint}`);
+		}
+		else {
+			matchedCount++;
+		}
+	}
 	const top = placements.filter(item => item.side === 'top');
 	const bottom = placements.filter(item => item.side === 'bottom');
 	const countByMode = (mode: AssemblyMode) => hasAssignments
@@ -328,7 +349,7 @@ export function auditPanelAssembly(input: {
 		complete: issues.length === 0 && !placementIssues.length,
 		inputCounts: { bom: bom.size, placement: placements.length, assignment: assignments.size + excludedAssignments.length },
 		assemblyCounts: { topSmt: top.length, bottomSmt: bottom.length, manual: countByMode('manual'), omit: countByMode('omit'), basis: hasAssignments ? 'explicit assignment map' : 'BOM and placement designators match; manual/omit classification unavailable' },
-		reconciliation: { missingBom, unexpectedBom, missingPlacement, unexpectedPlacement, issues },
+		reconciliation: { missingBom, unexpectedBom, missingPlacement, unexpectedPlacement, issues, footprints: { matchedCount, mismatches, unverified } },
 		excludedAssignments,
 		materialTraceability,
 		bodyGeometry: { status: input.bodyDimensions?.length ? 'partial-model-review' as const : 'unverified' as const, providedModels: input.bodyDimensions?.length ?? 0, unverified: capped(dimensionItems.filter(item => item.status === 'unverified')), intercomponent: input.minimumBodyClearanceMm === undefined ? capped(bodyChecks) : { count: bodyChecks.length, items: bodyChecks, omittedCount: 0 }, minimumClearanceMm: input.minimumBodyClearanceMm ?? null },

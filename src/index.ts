@@ -21,15 +21,19 @@ import { componentAttributeCommands } from './commands/componentAttributes';
 import { copperShapeReviewCommands } from './commands/copperShapeReview';
 import { copperKeepoutCommands } from './commands/copperKeepouts';
 import { dfmCommands } from './commands/dfm';
+import { dfmCoordinateLookupCommands } from './commands/dfmCoordinateLookup';
 import { manufacturingDfmCommands } from './commands/manufacturingDfm';
 import { diffPairCommands } from './commands/diffPair';
 import { lengthTuneCommands } from './commands/tuneLength';
 import { editorCommands } from './commands/editor';
 import { fanoutCommands } from './commands/fanout';
 import { knowledgeCommands } from './commands/knowledge';
+import { instancePadMaskPlanCommands } from './commands/instancePadMaskPlan';
+import { instanceSilkscreenPlanCommands } from './commands/instanceSilkscreenPlan';
 import { kiRoutingCommands } from './commands/kirouting';
 import { libCommands } from './commands/lib';
 import { localRoutingReviewCommands } from './commands/localRoutingReview';
+import { localViaRepairCommands } from './commands/localViaRepair';
 import { routingRemnantCommands } from './commands/routingRemnants';
 import { routingDetourCommands } from './commands/routingDetours';
 import { manufacturingProfileCommands } from './commands/manufacturingProfile';
@@ -76,6 +80,7 @@ function registerAllCommands(): void {
 		...pcbPlacementPrimitiveCommands,
 		...pcbPlacementImageCommands,
 		...localRoutingReviewCommands,
+		...localViaRepairCommands,
 		...routingRemnantCommands,
 		...routingDetourCommands,
 		...copperShapeReviewCommands,
@@ -91,6 +96,8 @@ function registerAllCommands(): void {
 		...lengthTuneCommands,
 		...componentAttributeCommands,
 		...silkscreenCheckCommands,
+		...instancePadMaskPlanCommands,
+		...instanceSilkscreenPlanCommands,
 		...manufacturingProfileCommands,
 		...padHoleCommands,
 		...fanoutCommands,
@@ -98,6 +105,7 @@ function registerAllCommands(): void {
 		...padExpansionCommands,
 		...netSilkscreenCommands,
 		...dfmCommands,
+		...dfmCoordinateLookupCommands,
 		...manufacturingDfmCommands,
 		...pcbGroupingCommands,
 		...pcbEditBatchCommands,

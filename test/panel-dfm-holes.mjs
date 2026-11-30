@@ -9,7 +9,7 @@ async function main() {
 	const root = resolve(import.meta.dirname, '..');
 	const built = await build({
 		stdin: {
-			contents: 'export { inspectDrillPasteOverlaps, identifyMouseBiteCandidates } from \'../src/pcb/panelDfmHoles.ts\'',
+			contents: 'export { inspectDrillPasteOverlaps, identifyMouseBiteCandidates, inspectSilkscreenDrillClearance } from \'../src/pcb/panelDfmHoles.ts\'',
 			resolveDir: resolve(root, 'test'),
 			sourcefile: 'panel-dfm-holes-regression-entry.ts',
 		},
@@ -23,7 +23,7 @@ async function main() {
 	const temporaryModule = join(temporaryDirectory, 'panel-dfm-holes.mjs');
 	await writeFile(temporaryModule, built.outputFiles[0].text);
 	const api = await import(pathToFileURL(temporaryModule).href);
-	const { inspectDrillPasteOverlaps, identifyMouseBiteCandidates } = api;
+	const { inspectDrillPasteOverlaps, identifyMouseBiteCandidates, inspectSilkscreenDrillClearance } = api;
 
 	const mmToMil = value => value * 1000 / 25.4;
 	function square(left, bottom, right, top) {
@@ -59,6 +59,20 @@ async function main() {
 			apertures: [],
 		};
 	}
+	const silkReport = inspectSilkscreenDrillClearance({ layers: [pasteLayer('GTO', [square(0, 0, 1, 1)]), pasteLayer('GBO', [])],
+		drillHits: [{ id: 'pth', xMm: 1.24, yMm: 0.5, diameterMm: 0.2, plating: 'PLATED' },
+			{ id: 'npth', xMm: 0.5, yMm: 0.5, diameterMm: 0.2, plating: 'NON_PLATED' },
+			{ id: 'far', xMm: 2, yMm: 0.5, diameterMm: 0.2, plating: 'PLATED' }],
+		drillFilesComplete: true, minimumGapMm: 0.2, check: () => {} });
+	assert.equal(silkReport.complete, true);
+	assert.deepEqual(silkReport.layers[0].findings.map(hit => [hit.drill.id, hit.status]), [['pth', 'confirmed'], ['npth', 'confirmed']]);
+	assert(Math.abs(silkReport.layers[0].findings[0].lowerMm - 0.14) < 1e-9);
+	assert.equal(silkReport.layers[1].findings.length, 0);
+	const silkPartial = inspectSilkscreenDrillClearance({ layers: [pasteLayer('GTO', [square(0, 0, 1, 1)], { lowerEmpty: true })],
+		drillHits: [silkReport.layers[0].findings[0].drill], drillFilesComplete: true, minimumGapMm: 0.2, check: () => {} });
+	assert.equal(silkPartial.complete, false);
+	assert.equal(silkPartial.layers[0].findings[0].status, 'potential');
+	assert.equal(silkPartial.layers[0].findings[0].upperMm, null);
 
 	const top = pasteLayer('GTP', [square(9, 9, 11, 11)]);
 	const bottom = pasteLayer('GBP', [square(19, 19, 21, 21)]);

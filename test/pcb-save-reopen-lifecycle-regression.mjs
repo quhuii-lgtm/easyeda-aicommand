@@ -29,7 +29,8 @@ async function main() {
 	const reopenedTabId = 'pcb-a@project-a-reopened';
 	const projectData = [{ uuid: 'pcb-a' }];
 
-	const setup = ({ deferOpen = false, switchProjectAfterClose = false, switchProjectAtOpenGuard = false } = {}) => {
+	const setup = ({ deferOpen = false, switchProjectAfterClose = false, switchProjectAtOpenGuard = false,
+		beforeSource = source, afterSource = beforeSource, editorVersion = '4.1.99' } = {}) => {
 		let activeTabId = originalTabId;
 		let focus = { documentType: 3, uuid: 'pcb-a', parentProjectUuid: 'project-a', tabId: originalTabId };
 		let projectUuid = 'project-a';
@@ -65,11 +66,11 @@ async function main() {
 			},
 		};
 		globalThis.eda = {
-			sys_Environment: { getEditorCurrentVersion: () => '4.1.99' },
+			sys_Environment: { getEditorCurrentVersion: () => editorVersion },
 			sys_FileManager: {
 				getDocumentSource: async () => {
 					sourceReads++;
-					return source;
+					return activeTabId === reopenedTabId ? afterSource : beforeSource;
 				},
 				setDocumentSource: async () => {
 					sourceWrites++;
@@ -153,6 +154,45 @@ async function main() {
 		assert.equal(state.sourceWrites, 0);
 	}
 	console.log('PASS normal save-close-open passes project binding, preserves context, and verifies reopened PCB on its new tab');
+
+	{
+		const row = (type, id, data) => `${JSON.stringify({ type, id: JSON.stringify([type, ...id]) })}||${JSON.stringify(data)}|`;
+		const stack = ({ reopened = false, dielectric = 4.2, topCopperThickness = 1.379, copperDk, extraDisplay = true } = {}) => [
+			source,
+			row('LAYER', [19], { inactiveColor: reopened ? '#39503f' : '#386d7d' }),
+			row('LAYER', [24], { inactiveColor: reopened ? '#0a492f' : '#a.492f' }),
+			row('PRIMITIVE', ['0-DRC', 0], { color: '#ffcc00', ...(reopened ? {} : { display: true }) }),
+			row('PRIMITIVE', ['0-OTHER', 0], { display: extraDisplay }),
+			...[1, 2, 3, 4, 7, 8].map(layerId => row('LAYER_PHYS', [layerId], {
+				material: null, thickness: layerId === 1 ? topCopperThickness : 0,
+				permittivity: layerId === 1 && copperDk !== undefined ? copperDk : reopened ? 0 : null,
+				lossTangent: reopened ? 0 : null,
+			})),
+			row('LAYER_PHYS', [361], { material: 'FR4', thickness: 59.449, permittivity: dielectric, lossTangent: 0.018 }),
+		].join('\n');
+		const beforeSource = stack();
+		async function verify(afterSource, editorVersion = '4.1.105', priorSource = beforeSource) {
+			const state = setup({ beforeSource: priorSource, afterSource, editorVersion });
+			const expectedDigest = (await getRevision({}, state.context)).digest;
+			const result = await save({ verifyReopen: true, expectedDigest }, state.context);
+			assert.equal(state.sourceWrites, 0);
+			return result;
+		}
+		const verified = await verify(stack({ reopened: true }));
+		assert.equal(verified.persistenceVerified, true);
+		assert.equal(verified.comparison.originalRecordsDiffer, true);
+		assert.equal(verified.comparison.normalizationDetails.length, 15);
+		assert.deepEqual(verified.comparison.normalizationDetails.find(item => item.field === 'display'),
+			{ recordType: 'PRIMITIVE', recordId: '["PRIMITIVE","0-DRC",0]', field: 'display', before: true, after: undefined,
+				afterPresent: false, reason: '编辑器显示记录 ["PRIMITIVE","0-DRC",0] 省略默认 display:true' });
+		const matches = pattern => error => error.cause?.phase === 'compare' && pattern.test(error.cause.phases.comparison.difference);
+		await assert.rejects(verify(stack({ reopened: true, dielectric: 4.7 })), matches(/permittivity.*4\.2.*4\.7/));
+		await assert.rejects(verify(stack({ reopened: true, topCopperThickness: 1.5 })), matches(/thickness/));
+		await assert.rejects(verify(stack({ reopened: true, extraDisplay: false })), matches(/0-OTHER.*display/));
+		await assert.rejects(verify(stack({ reopened: true }), '4.1.99'), matches(/inactiveColor/));
+		await assert.rejects(verify(stack({ reopened: true }), '4.1.105', stack({ copperDk: 2.5 })), matches(/permittivity.*2\.5.*0/));
+	}
+	console.log('PASS known reopen defaults are reported, while actual physical and unrecognized display changes still fail');
 
 	{
 		const state = setup({ deferOpen: true });

@@ -75,6 +75,42 @@ function routeCircleDistance(route: Routed, circle: Circle) {
 		: centerline > circle.radius ? centerline - circle.radius : 0;
 	return radialGap - route.approximationErrorMil;
 }
+
+function straightTrackGap(first: LocalTrace, second: LocalTrace | LocalArc): number {
+	if ('sweepDegrees' in second) {
+		const route = arcRoute(second);
+		if (!route)
+			throw new Error(`无法核对圆弧 ${second.id} 与新走线的间距`);
+		return Math.min(...segments(route.points).map(s => segmentDistance(first.start, first.end, s.a, s.b)))
+			- (first.width + second.width) / 2 - route.approximationErrorMil;
+	}
+	return segmentDistance(first.start, first.end, second.start, second.end) - (first.width + second.width) / 2;
+}
+
+export function assertStraightTrackContactsPreserved(input: {
+	before: LocalTrace;
+	after: LocalTrace;
+	traces: ReadonlyArray<LocalTrace | LocalArc>;
+	circles: ReadonlyArray<{ id: string; net: string; x: number; y: number; radius: number }>;
+}): void {
+	const { before, after, traces, circles } = input;
+	const assertGap = (key: string, net: string, oldGap: number, newGap: number) => {
+		const sameNet = net === before.net;
+		if (newGap <= EPS && (!sameNet || oldGap > EPS))
+			throw new Error(`走线 ${before.id} 的新路径会接触 ${key}，未写入`);
+		if (sameNet && oldGap <= EPS && newGap > EPS)
+			throw new Error(`走线 ${before.id} 的新路径会断开与 ${key} 的现有接触，未写入`);
+	};
+	for (const trace of traces) {
+		if (trace.layer === before.layer)
+			assertGap(trace.id, trace.net, straightTrackGap(before, trace), straightTrackGap(after, trace));
+	}
+	for (const circle of circles) {
+		const clearance = (route: LocalTrace) => pointSegmentDistance(circle, route.start, route.end) - circle.radius - route.width / 2;
+		assertGap(circle.id, circle.net, clearance(before), clearance(after));
+	}
+}
+
 function arcRoute(arc: LocalArc): Routed | undefined {
 	if (![arc.start.x, arc.start.y, arc.end.x, arc.end.y, arc.sweepDegrees, arc.width].every(Number.isFinite) || arc.width <= 0
 		|| Math.abs(arc.sweepDegrees) <= 0 || Math.abs(arc.sweepDegrees) >= 360 || distance(arc.start, arc.end) <= EPS) {
