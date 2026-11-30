@@ -62,6 +62,14 @@ async function main() {
 	assert.throws(() => buildLocalViaRepairPlan({ ...base, lines: [...lines, { id: 'BLOCK', net: 'N2', layer: 2, width: 20, start: { x: 60, y: 160 }, end: { x: 140, y: 160 } }] }), /外径\/线宽轮廓/);
 	assert.throws(() => buildLocalViaRepairPlan({ ...base, lines: [...lines, { id: 'MIDSPAN', net: 'N2', layer: 1, width: 10, start: { x: 200, y: 125 }, end: { x: 200, y: 145 } }] }), /新路径会接触 MIDSPAN/);
 	assert.throws(() => buildLocalViaRepairPlan({ ...base, pads: [...pads, { ...pads[0], id: 'EXISTING_TAP', x: 200, y: 100 }] }), /新路径会断开与 EXISTING_TAP/);
+	const rectangle = { ...pads[0], id: 'RECT_TAP', x: 200, y: 95, shape: ['RECT', 80, 20] };
+	assert.throws(() => buildLocalViaRepairPlan({ ...base, pads: [...pads, rectangle] }), /会断开与 RECT_TAP/);
+	assert.doesNotThrow(() => buildLocalViaRepairPlan({ ...base, pads: [...pads, { ...rectangle, y: 79 }] }),
+		'a rectangle actually clear of both routes must not block because of its bounding circle');
+	assert.doesNotThrow(() => buildLocalViaRepairPlan({ ...base, pads: [...pads, { ...rectangle, x: 300, y: 100, rotation: 45, shape: ['RECT', 60, 24, 60] }] }),
+		'a rotated rounded rectangle stays attached where both paths reach its copper');
+	assert.throws(() => buildLocalViaRepairPlan({ ...base, pads: [...pads, { ...rectangle, hole: ['ROUND', 12] }] }), /RECT_TAP 的实际接触无法核对/);
+	assert.throws(() => buildLocalViaRepairPlan({ ...base, pads: [...pads, { ...rectangle, y: 79, special: [[1, 1, ['RECT', 80, 50]]] }] }), /RECT_TAP 的实际接触无法核对/);
 
 	let liveSource = base.source;
 	const writes = [];

@@ -114,6 +114,44 @@ async function main() {
 	assert.equal(missingCategories.coverage.readStatus.vias.status, 'unknown');
 	api.pcb_PrimitiveLine.getAll = savedLineGetter;
 	api.pcb_PrimitiveVia.getAll = savedViaGetter;
+
+	const savedComponents = api.pcb_PrimitiveComponent.getAll;
+	const savedPins = api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId;
+	api.pcb_PrimitiveComponent.getAll = async () => [component, getter({ PrimitiveId: 'cmp-u2', Designator: 'U2' })];
+	api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId = async (id) => {
+		if (id === 'cmp-u2')
+			throw new Error('U2 pin read failed');
+		return savedPins(id);
+	};
+	const partial = await lookupDfmCoordinate(params, ctx);
+	assert.equal(partial.coverage.readStatus.pads.status, 'partial');
+	assert.equal(partial.candidates.byKind.pads, 3);
+	assert.equal(partial.candidates.byKind.tracks, 1);
+	assert.equal(partial.candidates.byKind.vias, 1);
+	assert.match(partial.coverage.objectIssues.find(issue => issue.objectId === 'cmp-u2').reason, /U2 pin read failed/);
+	mutateDuringTracks = true;
+	await assert.rejects(lookupDfmCoordinate(params, ctx), /修订发生变化/);
+	mutateDuringTracks = false;
+	sourceRevision = '10';
+	api.pcb_PrimitiveLine.getAll = async () => null;
+	api.pcb_PrimitiveVia.getAll = async () => { throw new Error('via list read failed'); };
+	const categories = await lookupDfmCoordinate(params, ctx);
+	assert.equal(categories.coverage.readStatus.tracks.status, 'unknown');
+	assert.equal(categories.coverage.readStatus.vias.status, 'unknown');
+	assert.equal(categories.candidates.byKind.pads, 3);
+	api.pcb_PrimitiveLine.getAll = savedLineGetter;
+	api.pcb_PrimitiveVia.getAll = savedViaGetter;
+	api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId = async (id) => {
+		if (id !== 'cmp-u2')
+			return savedPins(id);
+		activeUuid = 'wrong-pcb';
+		throw new Error('pin read failed after focus change');
+	};
+	await assert.rejects(lookupDfmCoordinate(params, ctx), /wrong focused PCB|焦点/);
+	activeUuid = target.uuid;
+	api.pcb_PrimitiveComponent.getAll = savedComponents;
+	api.pcb_PrimitiveComponent.getAllPinsByPrimitiveId = savedPins;
+
 	manyPads = Array.from({ length: 25 }, (_, index) => pin(`pad-${index}`, String(index), 100 + index, 200));
 	const truncated = await lookupDfmCoordinate({ ...params, radiusMil: 100 }, ctx);
 	assert.equal(truncated.candidates.truncated, true);
