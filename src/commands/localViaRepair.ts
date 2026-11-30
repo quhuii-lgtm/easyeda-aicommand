@@ -327,14 +327,19 @@ export function buildLocalViaRepairPlan(input: {
 			throw new Error(`过孔新位置会将走线 ${line.id} 缩成零长度，未写入`);
 		const circles = input.vias.filter(item => item.id !== viaId)
 			.map(({ id, net, x, y, diameter }) => ({ id, net, x, y, radius: diameter / 2 }));
+		const rectangularPads: typeof input.pads = [];
 		for (const pad of input.pads) {
 			if (pad.layer !== 12 && pad.layer !== line.layer)
 				continue;
+			if (Array.isArray(pad.shape) && pad.shape[0] === 'RECT') {
+				rectangularPads.push(pad);
+				continue;
+			}
 			const radius = padOuterRadius(pad);
 			if (radius !== undefined)
 				circles.push({ id: pad.id, net: pad.net, x: pad.x, y: pad.y, radius });
 		}
-		assertStraightTrackContactsPreserved({ before: line, after: { ...line, [endpoint]: next }, traces: obstacleTraces, circles });
+		assertStraightTrackContactsPreserved({ before: line, after: { ...line, [endpoint]: next }, traces: obstacleTraces, circles, rectangularPads });
 	}
 	return { viaId, traceIds, net, old, next, revision, via, lines: plannedLines };
 }
@@ -379,7 +384,7 @@ async function run(params: Record<string, any>, ctx?: ICommandContext) {
 			destinationLineArcViaAndPadBoundingScreen: true,
 			wholeTrackContactsCheckedForSupportedGeometry: true,
 		},
-		limitations: ['写入分步执行。中断可能暂时断开目标网络。先查现状，需要恢复时使用写前备份。', '焊盘按已读取的基础外形用外接圆筛查。实填铜、板框和完整设计规则间距仍需检查。写后运行 DRC，保存并重开复核。'],
+		limitations: ['写入分步执行。中断可能暂时断开目标网络。先查现状，需要恢复时使用写前备份。', '走线与实心矩形焊盘按旋转和圆角外形核对；过孔与焊盘及其他基础焊盘形状仍用外接圆筛查。实填铜、板框和完整设计规则间距仍需检查。写后运行 DRC，保存并重开复核。'],
 	};
 	if (params.dryRun !== false)
 		return { ...preview, dryRun: true, written: false };

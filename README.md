@@ -2,26 +2,26 @@
 
 [简体中文](README_ZH.md)
 
-## What's new in 0.21.25 (since public 0.21.22)
+## What's new in 0.21.26 (since 0.21.25)
 
-- Refine PCB save/reopen receipts for evidenced host display/default-field changes on EDA 4.1.105. Keep every before/after difference visible; actual design differences remain failures.
-- Include intervening local via-endpoint repair, DFM-coordinate candidate lookup, and manufacturing-file guidance. Actual help, readback and report coverage determine what is supported.
-- Update the matching standalone skill to 2026.11.30.2 or portable AI companion to 0.1.2. Choose one AI package; both embed the complete bilingual skill 2026.11.30.2.
+- Local via-endpoint repair now verifies contact against the actual rotated/rounded rectangular pad copper. A candidate that looks connected only through a bounding circle is rejected before writing if actual contact would break. Unsupported holed or special-layer shapes retain their restrictions.
+- DFM-coordinate lookup retains candidates from readable objects when an individual component, pad or optional list cannot be read, and reports coverage and missing reads. Partial reads do not establish a complete check. Project, focus and revision changes still fail the lookup.
+- Update the matching standalone skill to 2026.12.01.1 or portable AI companion to 0.1.3. The two AI packages are separate downloads; choose one. Both embed complete bilingual skill 2026.12.01.1.
 
-## Verified scope and limits
+## Installed-host validation and limits
 
-The installed 0.21.25 package passed first save, close and reopen on an independent EDA 4.1.105 test board. Its receipt listed all 18 known host changes: two inactive layer colors, four editor display-default records, and specified null-to-zero fields on six unfilled material layers. All 150 source records were compared field by field; tracks, vias, pads, outline, nets and rule bindings were preserved.
+On an independent EDA 4.1.105 test board, the rectangular-pad disconnect candidate was rejected before writing with the revision unchanged. A valid via/track move passed preview, backup, execution, save and reopen. Actual rectangular copper contact was checked and the test board returned zero DRC findings.
 
-A real FR4 permittivity change from 4.2 to 4.7 remained detectable, and a stale revision was rejected before writing. Other hosts and unknown changes retain strict comparison; null and zero are not universally equivalent. A passing persistence receipt does not establish manufacturing, physical performance, or all-command acceptance.
+Host DFM-coordinate lookup preserved the original report row, returned track and via candidates, and rejected a stale revision. Candidates still require manufacturing-geometry review; they do not establish unique attribution or a completed repair.
 
-Portable-package contents were checked offline; installation in Codex, Claude, Kimi and OpenCode is untested. Automated single-pad and instance-silkscreen writes retain the limits documented by the skill.
+The branch that retains other candidates after a single SDK object-read failure was covered by simulated regression only; no SDK read failure was injected into the host. The portable package was checked offline, not installed in Codex, Claude, Kimi or OpenCode. Unsupported or uncovered objects remain incomplete. Local test-board evidence does not establish whole-board manufacturing acceptance. The previous release's save/reopen host-difference limits remain in force.
 
 ## Packages and first installation
 
 The EDA extension, local proxy and AI guidance are separate components. Installing an .eext does not install Node.js or AI skills.
 
-1. Install the EDA extension from the marketplace, or download the Chinese-UI .eext from the [plugin release](https://github.com/quhuii-lgtm/easyeda-aicommand/releases/tag/v0.21.25) and use Advanced → Extension Manager → Import, then enable external interaction.
-2. Choose the [complete standalone bilingual skill](https://github.com/quhuii-lgtm/easyeda-aicommand-skill/releases/tag/v2026.11.30.2) or portable AI companion 0.1.2. Standalone: copy the entire ai-command-engine folder into the client's skill location. Portable: use the client's supported local plugin mechanism, or import its skills directories. Preserve references, scripts, examples and dependency files.
+1. Install the EDA extension from the marketplace, or download the Chinese-UI .eext from the [plugin release](https://github.com/quhuii-lgtm/easyeda-aicommand/releases/tag/v0.21.26) and use Advanced → Extension Manager → Import, then enable external interaction.
+2. Choose the [complete standalone bilingual skill](https://github.com/quhuii-lgtm/easyeda-aicommand-skill/releases/tag/v2026.12.01.1) or portable AI companion 0.1.3. Standalone: copy the entire ai-command-engine folder into the client's skill location. Portable: use the client's supported local plugin mechanism, or import its skills directories. Preserve references, scripts, examples and dependency files.
 3. On the EDA computer, use Node.js >=20.17.0 and run `npm ci --omit=dev` in standalone ai-command-engine/ or portable skills/ai-command-engine/. Ask AI to read the entry/setup guide and start the proxy in the background; do not copy one proxy script alone.
 4. Start the EDA bridge. The proxy selects an available port in 49720–49729; check its returned endpoint, health, instance and intended project with a read-only query before drawing.
 

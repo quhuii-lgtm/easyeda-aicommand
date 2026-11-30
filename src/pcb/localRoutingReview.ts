@@ -92,8 +92,9 @@ export function assertStraightTrackContactsPreserved(input: {
 	after: LocalTrace;
 	traces: ReadonlyArray<LocalTrace | LocalArc>;
 	circles: ReadonlyArray<{ id: string; net: string; x: number; y: number; radius: number }>;
+	rectangularPads: ReadonlyArray<LocalPad>;
 }): void {
-	const { before, after, traces, circles } = input;
+	const { before, after, traces, circles, rectangularPads } = input;
 	const assertGap = (key: string, net: string, oldGap: number, newGap: number) => {
 		const sameNet = net === before.net;
 		if (newGap <= EPS && (!sameNet || oldGap > EPS))
@@ -109,6 +110,39 @@ export function assertStraightTrackContactsPreserved(input: {
 		const clearance = (route: LocalTrace) => pointSegmentDistance(circle, route.start, route.end) - circle.radius - route.width / 2;
 		assertGap(circle.id, circle.net, clearance(before), clearance(after));
 	}
+	for (const pad of rectangularPads) {
+		const geometry = padPolygon(pad);
+		if (!geometry) {
+			// A drilled pad cannot be represented as solid copper. Include
+			// per-layer overrides in the possible extent without assuming layer order.
+			const variants = Array.isArray(pad.special) ? pad.special.map(tuple => Array.isArray(tuple) ? tuple[2] : null) : [];
+			const mayTouch = [pad.shape, ...variants].some((shape) => {
+				const outline = padPolygon({ ...pad, shape, hole: null, special: null });
+				return !outline || Math.min(straightTrackPadGap(before, outline.polygon), straightTrackPadGap(after, outline.polygon)) <= outline.error + EPS;
+			});
+			if (mayTouch || (pad.special != null && !Array.isArray(pad.special)))
+				throw new Error(`走线 ${before.id} 与焊盘 ${pad.id} 的实际接触无法核对，未写入`);
+			continue;
+		}
+		const oldGap = straightTrackPadGap(before, geometry.polygon);
+		const newGap = straightTrackPadGap(after, geometry.polygon);
+		const sameNet = pad.net === before.net;
+		// Chords are inside the copper. Use the error bound to rule out new contact,
+		// and the inner polygon to prove that an existing contact still holds.
+		if (newGap - geometry.error <= EPS && (!sameNet || oldGap > EPS))
+			throw new Error(`走线 ${before.id} 的新路径会接触或无法排除接触 ${pad.id}，未写入`);
+		if (sameNet && oldGap - geometry.error <= EPS && newGap > EPS)
+			throw new Error(`走线 ${before.id} 的新路径会断开与 ${pad.id} 的现有接触，或无法确认仍接触，未写入`);
+	}
+}
+
+function straightTrackPadGap(route: LocalTrace, polygon: LocalPoint[]): number {
+	if (pointInside(route.start, polygon) || pointInside(route.end, polygon))
+		return -route.width / 2;
+	let minimum = Infinity;
+	for (let index = 0; index < polygon.length; index++)
+		minimum = Math.min(minimum, segmentDistance(route.start, route.end, polygon[index], polygon[(index + 1) % polygon.length]));
+	return minimum - route.width / 2;
 }
 
 function arcRoute(arc: LocalArc): Routed | undefined {

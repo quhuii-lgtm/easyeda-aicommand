@@ -1,5 +1,19 @@
 # Change log
 
+## What's new in 0.21.26 (since 0.21.25)
+
+- Local via-endpoint repair now verifies contact against the actual rotated/rounded rectangular pad copper. A candidate that looks connected only through a bounding circle is rejected before writing if actual contact would break. Unsupported holed or special-layer shapes retain their restrictions.
+- DFM-coordinate lookup retains candidates from readable objects when an individual component, pad or optional list cannot be read, and reports coverage and missing reads. Partial reads do not establish a complete check. Project, focus and revision changes still fail the lookup.
+- Update the matching standalone skill to 2026.12.01.1 or portable AI companion to 0.1.3. The two AI packages are separate downloads; choose one. Both embed complete bilingual skill 2026.12.01.1.
+
+## Installed-host validation and limits
+
+On an independent EDA 4.1.105 test board, the rectangular-pad disconnect candidate was rejected before writing with the revision unchanged. A valid via/track move passed preview, backup, execution, save and reopen. Actual rectangular copper contact was checked and the test board returned zero DRC findings.
+
+Host DFM-coordinate lookup preserved the original report row, returned track and via candidates, and rejected a stale revision. Candidates still require manufacturing-geometry review; they do not establish unique attribution or a completed repair.
+
+The branch that retains other candidates after a single SDK object-read failure was covered by simulated regression only; no SDK read failure was injected into the host. The portable package was checked offline, not installed in Codex, Claude, Kimi or OpenCode. Unsupported or uncovered objects remain incomplete. Local test-board evidence does not establish whole-board manufacturing acceptance. The previous release's save/reopen host-difference limits remain in force.
+
 ## What's new in 0.21.25 (since public 0.21.22)
 
 - Refine PCB save/reopen receipts for evidenced host display/default-field changes on EDA 4.1.105. Keep every before/after difference visible; actual design differences remain failures.

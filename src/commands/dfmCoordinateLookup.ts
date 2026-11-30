@@ -82,6 +82,24 @@ function isKnownCopperLayerId(layerId: number) {
 	return layerId === 1 || layerId === 2 || (layerId >= 15 && layerId <= 44);
 }
 
+// Capture a settled SDK read failure inside the guarded callback. A timeout,
+// stop or focus failure still trips the host guard and invalidates the result.
+async function readOptionalObjects(host: GeometryHost, label: string, read: () => unknown): Promise<any[]> {
+	const result = await host.read(label, async () => {
+		try {
+			return { ok: true as const, value: await read() };
+		}
+		catch (error) {
+			return { ok: false as const, error };
+		}
+	});
+	if (!result.ok)
+		throw result.error;
+	if (!Array.isArray(result.value))
+		throw new Error(`${label}未返回完整数组`);
+	return result.value;
+}
+
 export async function lookupDfmCoordinate(params: Record<string, any>, ctx?: ICommandContext) {
 	const input = checkInput(params);
 	const target = ctx?.documentTarget;
@@ -104,14 +122,13 @@ export async function lookupDfmCoordinate(params: Record<string, any>, ctx?: ICo
 		const readStatus: Record<string, { status: 'read' | 'partial' | 'unknown'; count: number; reason?: string }> = {};
 		const objectIssues: Array<{ category: string; objectId?: string; reason: string }> = [];
 		let padCount = 0;
+		let pinListsRead = 0;
 		if (typeof eda.pcb_PrimitiveComponent?.getAll !== 'function' || typeof eda.pcb_PrimitiveComponent?.getAllPinsByPrimitiveId !== 'function') {
 			readStatus.pads = { status: 'unknown', count: 0, reason: '当前 SDK 未提供器件焊盘枚举接口' };
 		}
 		else {
 			try {
-				const components = await host.read('读取 PCB 器件', () => eda.pcb_PrimitiveComponent.getAll());
-				if (!Array.isArray(components))
-					throw new Error('PCB 器件列表读回不完整');
+				const components = await readOptionalObjects(host, '读取 PCB 器件列表', () => eda.pcb_PrimitiveComponent.getAll());
 				for (const component of components) {
 					ctx?.stopSignal?.assertActive();
 					host.checkBudget();
@@ -122,9 +139,8 @@ export async function lookupDfmCoordinate(params: Record<string, any>, ctx?: ICo
 						designator = typeof component.getState_Designator === 'function' ? component.getState_Designator() : undefined;
 						if (typeof eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId !== 'function')
 							throw new Error('当前 SDK 不支持按器件读取焊盘');
-						const pins = await host.read(`读取器件 ${componentId} 焊盘`, () => eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(componentId));
-						if (!Array.isArray(pins))
-							throw new Error(`器件 ${componentId} 的焊盘列表不完整`);
+						const pins = await readOptionalObjects(host, `读取器件 ${componentId} 焊盘列表`, () => eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(componentId));
+						pinListsRead++;
 						for (const pad of pins) {
 							ctx?.stopSignal?.assertActive();
 							host.checkBudget();
@@ -160,7 +176,7 @@ export async function lookupDfmCoordinate(params: Record<string, any>, ctx?: ICo
 					catch (error) { objectIssues.push({ category: 'pads', objectId: componentId || undefined, reason: String(error) }); }
 				}
 				readStatus.pads = objectIssues.some(issue => issue.category === 'pads')
-					? { status: padCount ? 'partial' : 'unknown', count: padCount, reason: '部分器件或焊盘缺少可读字段；详见 objectIssues' }
+					? { status: pinListsRead ? 'partial' : 'unknown', count: padCount, reason: '部分器件或焊盘无法读取；详见 objectIssues' }
 					: { status: 'read', count: padCount };
 			}
 			catch (error) { readStatus.pads = { status: 'unknown', count: 0, reason: String(error) }; }
@@ -173,9 +189,7 @@ export async function lookupDfmCoordinate(params: Record<string, any>, ctx?: ICo
 		}
 		else {
 			try {
-				rawLines = await host.read('读取 PCB 走线', () => eda.pcb_PrimitiveLine.getAll());
-				if (!Array.isArray(rawLines))
-					throw new Error('PCB 走线列表读回不完整');
+				rawLines = await readOptionalObjects(host, '读取 PCB 走线列表', () => eda.pcb_PrimitiveLine.getAll());
 			}
 			catch (error) { readStatus.tracks = { status: 'unknown', count: 0, reason: String(error) }; }
 		}
@@ -210,9 +224,7 @@ export async function lookupDfmCoordinate(params: Record<string, any>, ctx?: ICo
 		}
 		else {
 			try {
-				rawVias = await host.read('读取 PCB 过孔', () => eda.pcb_PrimitiveVia.getAll());
-				if (!Array.isArray(rawVias))
-					throw new Error('PCB 过孔列表读回不完整');
+				rawVias = await readOptionalObjects(host, '读取 PCB 过孔列表', () => eda.pcb_PrimitiveVia.getAll());
 			}
 			catch (error) { readStatus.vias = { status: 'unknown', count: 0, reason: String(error) }; }
 		}
@@ -272,7 +284,7 @@ export const dfmCoordinateLookupCommands: ICommandDef[] = [{
 		{ name: 'radiusMil', type: 'number', required: true, description: '有限正数搜索半径，单位 mil；结果每类最多返回 20 个候选' },
 		{ name: 'expectedRevision', type: 'string', description: '可选；来自同一 PCB 的 pcb.getRevision.digest。提供后可拒绝过期报告坐标' },
 	],
-	returns: '{ originalFinding, coordinate, physicalLayer, target, revision, candidates, attribution, coverage, readOnly }；全部对象仅为候选，距离非制造净距',
+	returns: '{ originalFinding, coordinate, physicalLayer, target, revision, candidates, attribution, coverage, readOnly }；个别读取失败时保留其他候选并报告覆盖，焦点或修订变化使结果失效。候选距离非制造净距',
 	example: { cmd: 'pcb.lookupDfmCoordinate', params: { originalFinding: { code: 'SOLDER_MASK', message: 'clearance detail' }, coordinate: { x: 1200, y: 860 }, layerId: 1, radiusMil: 100, expectedRevision: '<pcb.getRevision.digest>' } },
 	handler: lookupDfmCoordinate,
 }];
