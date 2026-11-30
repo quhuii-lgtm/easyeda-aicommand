@@ -55,6 +55,7 @@ async function main() {
 		pcb_Drc: { getCurrentRuleConfiguration: async () => undefined },
 		pcb_Document: { save: async () => saveAccepted },
 		dmt_Project: { getCurrentProjectInfo: async () => ({ uuid: target.parentProjectUuid, data: [{ uuid: target.uuid }] }) },
+		dmt_SelectControl: { getCurrentDocumentInfo: async () => opened ? target : undefined },
 		dmt_EditorControl: {
 			getSplitScreenTree: async () => ({ tabs: opened ? [{ tabId: target.tabId }] : [] }),
 			closeDocument: async (tabId) => {

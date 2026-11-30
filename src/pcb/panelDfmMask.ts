@@ -48,7 +48,9 @@ function merge(shapes: GerberShape[], bound: 'geometryLower' | 'geometryUpper', 
 		const run: GerberShape[] = [];
 		while (index < shapes.length && shapes[index].polarity === polarity)
 			run.push(shapes[index++]);
-		const nonEmpty = run.map(shape => shape[bound]).filter(polygon => polygon.length > 0);
+		// Subtraction reverses the containment relationship of the removed shape.
+		const paintBound = polarity === 'dark' ? bound : bound === 'geometryLower' ? 'geometryUpper' : 'geometryLower';
+		const nonEmpty = run.map(shape => shape[paintBound]).filter(polygon => polygon.length > 0);
 		const painted = nonEmpty.length ? clipping.union(...nonEmpty) as MultiPolygon : [];
 		if (polarity === 'dark')
 			state = state.length ? clipping.union(state, painted) as MultiPolygon : painted;

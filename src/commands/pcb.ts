@@ -26,6 +26,7 @@ import { prepareDsnWithSlotClearances } from '../pcb/dsnSlots'
 import { prepareViaEndpointRefresh, refreshViaEndpointLines } from '../engine/viaEndpointRefresh'
 import { buildRoutingWidthSnapshot, checkSesWidthRules, compareDsnWidthRules } from '../engine/routingWidthRules'
 import { readEditorVersion } from '../pcb/pouredUnits'
+import { normalizeObservedReopenDefaults } from '../pcb/saveReopenDefaults'
 import { assertSesRouteBaselineMatchesDsn, buildSesRouteBaseline, resolveSesArcCoverage, type SesRouteBaseline } from '../pcb/sesArcCoverage'
 import { parseDrcResult } from '../pcb/drcResult'
 import { assertMinimumRouteSegmentLength } from '../engine/routeSegmentRules'
@@ -73,7 +74,7 @@ async function readBoundPcbRevision(ctx?: ICommandContext): Promise<string | und
  * Keep compareDocumentSources strict for snapshots, recovery and DRC; this adapter is used only
  * after pcb.save.verifyReopen has reopened the same PCB.
  */
-function compareSaveReopenSources(expectedSource: string, actualSource: string) {
+function compareSaveReopenFillRefs(expectedSource: string, actualSource: string) {
 	const original = compareDocumentSources(expectedSource, actualSource)
 	if (original.equal)
 		return original
@@ -164,6 +165,29 @@ function compareSaveReopenSources(expectedSource: string, actualSource: string) 
 			originalRecordsDiffer: true,
 			normalizationDetails,
 			normalizations: [...(comparison.normalizations ?? []), ...normalizationDetails.map(item => item.reason)],
+		}
+	}
+	catch {
+		return original
+	}
+}
+
+function compareSaveReopenSources(expectedSource: string, actualSource: string, editorVersion: string | null) {
+	const original = compareDocumentSources(expectedSource, actualSource)
+	if (original.equal)
+		return original
+	try {
+		const { source, details } = normalizeObservedReopenDefaults(expectedSource, actualSource, editorVersion)
+		const comparison = compareSaveReopenFillRefs(expectedSource, source)
+		if (!details.length)
+			return comparison
+		const fillDetails = 'normalizationDetails' in comparison ? comparison.normalizationDetails : []
+		return {
+			...comparison,
+			rawDifference: original.difference,
+			originalRecordsDiffer: true,
+			normalizationDetails: [...details, ...fillDetails],
+			normalizations: [...details.map(item => item.reason), ...(comparison.normalizations ?? [])],
 		}
 	}
 	catch {
@@ -268,7 +292,7 @@ async function saveAndVerifyPcb(expectedDigest: unknown, params: Record<string, 
 		}
 		phase = 'compare'
 		const after = await readBoundPcbSnapshot(reopenedContext)
-		const comparison = after ? compareSaveReopenSources(before.source, after.source) : undefined
+		const comparison = after ? compareSaveReopenSources(before.source, after.source, readEditorVersion(eda)) : undefined
 		const persistenceVerified = after?.digest === before.digest || comparison?.equal === true
 		if (!persistenceVerified) {
 			phases.after = after?.digest
@@ -2075,7 +2099,7 @@ export const pcbCommands: Array<ICommandDef> = [
 			{ name: 'verifyReopen', type: 'boolean', description: '显式启用保存、关闭、重开并核对目标 PCB 修订；请先备份并完成写后读回' },
 			{ name: 'expectedDigest', type: 'string', description: '启用 verifyReopen 时传入 pcb.getRevision 的写后修订摘要' },
 		],
-		returns: '{ saved, note?, persistenceVerified?, target?, phases?, after?, status? }；普通保存沿用既有行为；重开分支需预期修订相符',
+		returns: '{ saved, note?, persistenceVerified?, target?, phases?, after?, comparison?, status? }；重开分支需预期修订相符。comparison.normalizationDetails 列出经验证的宿主重开变化，含字段及前后值；未知变化仍报告不一致',
 		example: { cmd: 'pcb.save' },
 		handler: async (params, ctx) => {
 			if (params.verifyReopen === true)

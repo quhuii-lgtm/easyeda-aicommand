@@ -37,10 +37,12 @@ export { parseSourceLog, resolveRecords } from './src/pcb/sourcelog'
 	assert.equal(saved.uuid, '5e462f083548f1d1');
 	assert.ok(['C15', 'C22', 'C29'].every(ref => attrs.some(({ data }) => data.value === ref && data.layerId === 4)));
 	const reference = 'SP-01打板预检';
+	const panelGerber = await encode(panelDir, 'M1-定位6-SP01-拼板-Gerber.zip');
+	const panelArtwork = await encode(panelDir, '仅供对照-原生拼板锡膏层-含手焊位开口.zip');
 	const panel = await run({
 		object: 'panel',
-		gerberBase64: await encode(panelDir, 'M1-定位6-SP01-拼板-Gerber.zip'),
-		artworkPasteBase64: await encode(panelDir, '仅供对照-原生拼板锡膏层-含手焊位开口.zip'),
+		gerberBase64: panelGerber,
+		artworkPasteBase64: panelArtwork,
 		minimumMaskBridgeMm: 0.1,
 		assembly: {
 			bomBase64: await encode(panelDir, '拼板-SMT-BOM.csv'),
@@ -58,22 +60,19 @@ export { parseSourceLog, resolveRecords } from './src/pcb/sourcelog'
 	const single = await run({
 		object: 'single-board',
 		minimumMaskBridgeMm: 0.1,
+		minimumSilkDrillGapMm: 0.20,
 		gerberBase64: await encode(spDir, `${reference}/SP-01-U2移至XT30两孔之间-Gerber.zip`),
 		assembly: {
 			bomBase64: await encode(spDir, `${reference}/SP-01-经济型顶面贴装-BOM.tsv`),
 			placementBase64: await encode(spDir, `${reference}/SP-01-U2两孔之间-经济型顶面贴装-坐标.tsv`),
 		},
 	});
-	if (evidence) {
-		await writeFile(evidence, JSON.stringify({ panel, single, spSavedSource: {
-			uuid: saved.uuid,
-			sha256: createHash('sha256').update(source).digest('hex'),
-		} }, null, 2));
-	}
 	assert.equal(panel.assembly.complete, true, JSON.stringify(panel.assembly.reconciliation));
 	assert.deepEqual([panel.assembly.assemblyCounts.topSmt, panel.assembly.assemblyCounts.bottomSmt, panel.assembly.assemblyCounts.manual], [535, 0, 60]);
 	assert.equal(single.assembly.complete, true, JSON.stringify(single.assembly.reconciliation));
 	assert.deepEqual([single.assembly.assemblyCounts.topSmt, single.assembly.assemblyCounts.bottomSmt], [93, 0]);
+	assert(single.silkDrill.layers.some(layer => layer.findings.some(item => item.status === 'confirmed')));
+	assert(single.silkDrill.layers.every(layer => layer.findings.every(item => item.lowerMm < 0.20 && item.drill.id)));
 	for (const ref of ['C15', 'C22', 'C29'])
 		assert.ok(single.assembly.materialTraceability.every(item => item.designator !== ref));
 	for (const board of [panel, single]) {
@@ -92,6 +91,7 @@ export { parseSourceLog, resolveRecords } from './src/pcb/sourcelog'
 	assert.equal(panel.mouseBites.unclassifiedNonPlated.length, 4);
 	const pasteReference = JSON.parse((await read(panelDir, '拼板SMT散热孔与锡膏开口抽核.json')).toString('utf8'));
 	let matchedThermalHoles = 0;
+	const selectedTargets = [];
 	for (const row of pasteReference.exposedPadDrillCrosscheck) {
 		const placement = panel.assembly.materialTraceability.find(item => item.designator === row.ref)?.placement;
 		assert.ok(placement, row.ref);
@@ -100,10 +100,32 @@ export { parseSourceLog, resolveRecords } from './src/pcb/sourcelog'
 				&& Math.hypot(hit.centerMm[0] - placement.x - dx, hit.centerMm[1] - placement.y - dy) < 0.003
 				&& Math.abs(hit.diameterMm - diameter) < 0.001), `${row.ref}: ${dx},${dy}`);
 			matchedThermalHoles++;
+			if (selectedTargets.length < 5)
+				selectedTargets.push({ xMm: placement.x + dx, yMm: placement.y + dy, toleranceMm: 0.003, reference: row.ref });
 		}
 	}
 	assert.ok(matchedThermalHoles > 60);
 	assert.equal(panel.paste.stencil, null);
+	const drillSelection = await run({
+		object: 'panel',
+		gerberBase64: panelGerber,
+		artworkPasteBase64: panelArtwork,
+		drillTargets: [...selectedTargets, { xMm: -1000, yMm: -1000, toleranceMm: 0.003 }],
+	});
+	assert.ok(drillSelection.selectedDrills.targets.slice(0, 5).every(item => item.status === 'matched-by-coordinate'));
+	assert.equal(drillSelection.selectedDrills.targets.at(-1).status, 'no-match');
+	const openings = drillSelection.selectedDrills.openingsByLayer;
+	const topArtwork = openings.find(item => item.name === 'GTP' && item.basis === 'artwork');
+	assert.equal(topArtwork.holes.length, 5);
+	assert.ok(topArtwork.holes.every(hit => hit.intersection === 'confirmed'));
+	assert.equal(openings.find(item => item.name === 'GTS').status, 'measured');
+	assert.equal(openings.find(item => item.name === 'GTP' && item.basis === 'stencil-file').status, 'missing-layer');
+	if (evidence) {
+		await writeFile(evidence, JSON.stringify({ panel, single, selectedDrills: drillSelection.selectedDrills, spSavedSource: {
+			uuid: saved.uuid,
+			sha256: createHash('sha256').update(source).digest('hex'),
+		} }, null, 2));
+	}
 	console.log(JSON.stringify({ panelAssembly: panel.assembly.assemblyCounts, spAssembly: single.assembly.assemblyCounts,	maskMm: panel.mask.layers.find(layer => layer.side === 'top').closestPair.lowerBoundMil * 0.0254,	maskFindings: panel.mask.layers.find(layer => layer.side === 'top').findings.length,	c9u3: c9u3.distanceMm, c19Edge: c19Edge.distanceMm, plated: panel.drill.plated, nonPlated: panel.drill.nonPlated,	mouseBiteCount: new Set(panel.mouseBites.candidates.flatMap(row => row.drillIds)).size,	artworkOverlaps: panel.paste.artwork.results.length, matchedThermalHoles, actualStencil: panel.paste.stencilStatus }));
 }
 

@@ -516,6 +516,17 @@ function summary(sources: unknown, checkBudget?: () => void, projectLibrarySourc
 	return { available: true, summary: { sources: summaries, embeddedClaims: [...embeddedClaims].sort((a, b) => a.localeCompare(b)), invalidItems, projectLibrarySources: projectSummaries }, effective: effectiveSources, errors, conflicts, origins };
 }
 
+export function readFootprintPadDefinition(sources: unknown, projectSources: ProjectLibrarySource[], footprintUuid: string, number: string, checkBudget?: () => void) {
+	const inventory = summary(sources, checkBudget, projectSources);
+	const footprint = inventory.effective.get(footprintUuid);
+	const origin = inventory.origins.get(footprintUuid);
+	if (!inventory.available || !footprint || !origin || inventory.conflicts.has(footprintUuid) || footprint.errors.length
+		|| inventory.errors.some(error => error.footprintUuid === footprintUuid))
+		return undefined;
+	const pads = [...footprint.records.values()].filter(record => record.header.type === 'PAD' && obj(record.data) && record.data.num === number);
+	return pads.length === 1 ? { id: String(pads[0].header.id), data: pads[0].data, origin } : undefined;
+}
+
 export function summarizeEmbeddedFootprintSources(sources: unknown, checkBudget?: () => void): unknown {
 	return summary(sources, checkBudget).summary;
 }

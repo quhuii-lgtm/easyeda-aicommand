@@ -22,6 +22,21 @@ async function main() {
 	const placement = encode('Designator,Mid X,Mid Y,Layer,Rotation,Footprint\nR1,0mm,0mm,Top,0,R0603\nJ1,5mm,0mm,Top,0,J2\n');
 
 	const simple = auditPanelAssembly({ bomBase64: bom, placementBase64: placement });
+	assert.deepEqual(simple.reconciliation.footprints, { matchedCount: 2, mismatches: [], unverified: [] });
+	const mismatch = auditPanelAssembly({
+		bomBase64: bom,
+		placementBase64: encode('Designator,Mid X,Mid Y,Layer,Rotation,Footprint\nR1,0mm,0mm,Top,0,R0402\nJ1,5mm,0mm,Top,0,J2\n'),
+	});
+	assert.equal(mismatch.complete, false);
+	assert.deepEqual(mismatch.reconciliation.footprints.mismatches, [{ designator: 'R1', bom: 'R0603', placement: 'R0402' }]);
+	const absent = auditPanelAssembly({
+		bomBase64: bom,
+		placementBase64: encode('Designator,Mid X,Mid Y,Layer,Rotation\nR1,0mm,0mm,Top,0\nJ1,5mm,0mm,Top,0\n'),
+	});
+	assert.deepEqual(absent.reconciliation.footprints.unverified, [
+		{ designator: 'R1', bom: 'R0603', placement: null },
+		{ designator: 'J1', bom: 'J2', placement: null },
+	]);
 	assert.equal(simple.complete, true);
 	assert.deepEqual(simple.assemblyCounts, {
 		topSmt: 2,
