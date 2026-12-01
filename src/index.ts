@@ -50,6 +50,8 @@ import { pcbNativeAutomationCommands } from './commands/pcbNativeAutomation';
 import { pcbNativeJobCommands } from './commands/pcbNativeJobs';
 import { pcbElectricalPlacementCommands } from './commands/pcbElectricalPlacement';
 import { pcbRuleCommands } from './commands/pcbRules';
+import { pcbRegionRuleCommands } from './commands/pcbRegionRules';
+import { pcbEqualLengthCheckCommands } from './commands/pcbEqualLengthCheck';
 import { pcbRuleProfileCommands } from './commands/pcbRuleProfiles';
 import { pcbGroupingCommands } from './commands/pcbGrouping';
 import { pcbEditBatchCommands } from './commands/pcbEditBatch';
@@ -90,6 +92,8 @@ function registerAllCommands(): void {
 		...pcbNativeJobCommands,
 		...pcbElectricalPlacementCommands,
 		...pcbRuleCommands,
+		...pcbRegionRuleCommands,
+		...pcbEqualLengthCheckCommands,
 		...pcbRuleProfileCommands,
 		...diffPairCommands,
 		...padBranchCommands,

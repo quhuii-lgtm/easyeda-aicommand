@@ -133,7 +133,7 @@ function exactCenterlineIntersection(a: ScanTrack, b: ScanTrack): { points: Poin
 	return { points: [{ x: a.a.x + rx * tc, y: a.a.y + ry * tc }], overlap: false };
 }
 
-function trackLength(track: ScanTrack): number {
+export function trackLength(track: ScanTrack): number {
 	const chord = distance(track.a, track.b);
 	if (!track.arc || !Number.isFinite(track.arc))
 		return chord;
