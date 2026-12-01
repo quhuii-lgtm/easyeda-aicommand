@@ -1,5 +1,19 @@
 # Change log
 
+## What's new in 0.21.27 (since 0.21.26)
+
+- Add `pcb.bindRegionCopperRule` to bind an existing copper rule, including an existing no-connection rule, to a specified constraint region. Preview and read back the binding, then repour and compare actual Gerber inside/outside the region; a successful preview does not prove the fill result.
+- Add read-only `pcb.getEqualLengthCheck` for routed net totals in equal-length groups. Count each branch track once and measure arcs by arc length; report vias and layer totals. Via barrels are excluded. Check specified pin-to-pin endpoint lengths or propagation delay separately.
+- Update the standalone skill to 2026.12.01.2 or portable AI companion to 0.1.4. The two AI packages are separate downloads; choose one. Both embed complete bilingual skill 2026.12.01.2.
+
+## Installed-host validation and limits
+
+On an independent EDA 4.1.117 board, binding an existing no-connection copper rule and repouring changed four internal thermal connections to zero while four outside connections remained. Copper geometry and the rule binding persisted after save, close and reopen. Wrong region/rule inputs were rejected before writing, and repeated binding performed zero writes. Two connectivity DRC findings on this board were expected disconnections; this is not a zero-DRC claim.
+
+The equal-length test covered a T branch, an arc, and a through-via layer transition. Routed totals were 140 and 254.248 mil; with a 10 mil tolerance the command reported 104.248 mil excess, unchanged after reopening. Native DRC on this separate board returned zero findings. The expected excess confirms detection, not compliance with the 10 mil matching requirement. Via-barrel length, specified pin-pair endpoint length and propagation delay are outside this check.
+
+Evidence applies to installed extension 0.21.27, EDA 4.1.117 and the independent boards. Unsupported objects and unknown host changes retain actual-help/coverage limits. Local results do not establish whole-board manufacturing, impedance, timing or physical-performance acceptance. The portable package was checked offline, not installed in Codex, Claude, Kimi or OpenCode. Publication does not operate production projects or the shared proxy.
+
 ## What's new in 0.21.26 (since 0.21.25)
 
 - Local via-endpoint repair now verifies contact against the actual rotated/rounded rectangular pad copper. A candidate that looks connected only through a bounding circle is rejected before writing if actual contact would break. Unsupported holed or special-layer shapes retain their restrictions.
